@@ -57,6 +57,20 @@ const markdownComponents = {
       </div>
     )
   },
+  th({ node: _node, children, ...props }) {
+    return (
+      <th {...props}>
+        <div className="max-w-[14rem] sm:max-w-[30rem] leading-snug">{children}</div>
+      </th>
+    )
+  },
+  td({ node: _node, children, ...props }) {
+    return (
+      <td {...props}>
+        <div className="max-w-[14rem] sm:max-w-[30rem] leading-relaxed">{children}</div>
+      </td>
+    )
+  },
 }
 
 const MessageBubble = memo(function MessageBubble({ message, isRtl, isStreaming = false }) {
