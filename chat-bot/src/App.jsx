@@ -96,30 +96,54 @@ export default function App() {
 
   // Streaming state
   const streamingContentRef = useRef('')
-  const activeSessionIdRef = useRef(activeId)
-  useEffect(() => { activeSessionIdRef.current = activeId }, [activeId])
+  const streamingSessionIdRef = useRef(activeId)
+  const rafRef = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
+    }
+  }, [])
+
+  const flushStreamingBuffer = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (streamingContentRef.current) {
+      updateLastAssistantMessage(streamingSessionIdRef.current, streamingContentRef.current)
+    }
+  }, [updateLastAssistantMessage])
 
   const { isStreaming, isWaking, send, stop } = useChatStream({
     onToken: useCallback((token) => {
       streamingContentRef.current += token
-      updateLastAssistantMessage(activeSessionIdRef.current, streamingContentRef.current)
+      if (rafRef.current === null) {
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null
+          updateLastAssistantMessage(streamingSessionIdRef.current, streamingContentRef.current)
+        })
+      }
     }, [updateLastAssistantMessage]),
 
     onDone: useCallback(() => {
+      flushStreamingBuffer()
       streamingContentRef.current = ''
-      removeLastEmptyAssistant(activeSessionIdRef.current)
-    }, [removeLastEmptyAssistant]),
+      removeLastEmptyAssistant(streamingSessionIdRef.current)
+    }, [flushStreamingBuffer, removeLastEmptyAssistant]),
 
     onError: useCallback((errMsg) => {
+      flushStreamingBuffer()
       setApiError(errMsg)
       streamingContentRef.current = ''
-      removeLastEmptyAssistant(activeSessionIdRef.current)
-    }, [removeLastEmptyAssistant]),
+      removeLastEmptyAssistant(streamingSessionIdRef.current)
+    }, [flushStreamingBuffer, removeLastEmptyAssistant]),
   })
 
   const handleSend = useCallback(async (text) => {
     if (isStreaming) return
     setApiError(null)
+    streamingSessionIdRef.current = activeId
 
     const userMsg = {
       id: generateMessageId(),

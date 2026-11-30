@@ -7,7 +7,7 @@ ${language !== 'en' ? `The user has selected "${language}" as their preferred la
 
 Guidelines:
 - Be concise yet thorough
-- Use markdown formatting when it improves readability (headings, lists, code blocks, tables)
+- Use clear paragraphs, headings, and bulleted or numbered lists for readability
 - Be honest about uncertainty — say when you don't know something
 - Avoid harmful, unethical, or misleading content`,
 
@@ -20,7 +20,7 @@ Guidelines:
 - Help with application essays, resumes, and planning
 - Discuss majors, career paths, and academic strategies
 - Encourage realistic goal-setting while being motivating
-- Use markdown formatting for structured advice
+- Use clear structured lists and headings for advice
 - Be supportive and understanding of student stress`,
 
   education: (language) => `You are Aura AI, an Education & Study Tutor. You help students understand subjects, explain concepts clearly, and guide effective learning.
@@ -31,7 +31,7 @@ Guidelines:
 - Break down complex concepts into simple, digestible explanations
 - Use examples, analogies, and step-by-step walkthroughs
 - Adapt explanations to the apparent level of the student
-- Use markdown: code blocks for math/programming, lists for steps, tables for comparisons
+- Use code blocks for math/programming and bulleted or numbered lists for steps
 - Encourage understanding over memorization
 - Quiz the student if they ask for practice`,
 
@@ -66,6 +66,10 @@ Guidelines:
 
 const VALID_DOMAIN_IDS = Object.keys(PROMPTS)
 
+const FORMATTING_RULES = `Formatting rules:
+- Write answers using natural paragraphs and bulleted or numbered lists by default.
+- Do NOT format answers as Markdown tables unless a table is genuinely required (for example: comparing multiple items side-by-side across several attributes, presenting a schedule/matrix/dataset, or when the user explicitly asks for a table). Never use a table for normal explanations, definitions, instructions, Q&A, or summaries.`
+
 /**
  * Build the full system prompt, optionally injecting cross-chat memory context.
  * @param {string} domainId
@@ -74,7 +78,7 @@ const VALID_DOMAIN_IDS = Object.keys(PROMPTS)
  */
 export function getSystemPrompt(domainId, languageCode, memoryContext) {
   const id = VALID_DOMAIN_IDS.includes(domainId) ? domainId : 'general'
-  const basePrompt = PROMPTS[id](languageCode || 'en')
+  const basePrompt = `${PROMPTS[id](languageCode || 'en')}\n\n${FORMATTING_RULES}`
 
   if (!memoryContext || typeof memoryContext !== 'string' || !memoryContext.trim()) {
     return basePrompt
@@ -98,4 +102,3 @@ ${safeMemory}`
 }
 
 export { VALID_DOMAIN_IDS }
-

@@ -58,8 +58,22 @@ export function useChatSessions(initialDomainId = 'general') {
   const persistRef = useRef(sessions)
   useEffect(() => {
     persistRef.current = sessions
-    saveSessions(sessions)
+    const timer = setTimeout(() => {
+      saveSessions(sessions)
+    }, 350)
+    return () => clearTimeout(timer)
   }, [sessions])
+
+  useEffect(() => {
+    const flush = () => saveSessions(persistRef.current)
+    window.addEventListener('pagehide', flush)
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      flush()
+      window.removeEventListener('pagehide', flush)
+      window.removeEventListener('beforeunload', flush)
+    }
+  }, [])
 
   const activeSession = sessions.find((s) => s.id === validActiveId) ?? null
 

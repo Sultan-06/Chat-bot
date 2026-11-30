@@ -165,20 +165,47 @@ textarea {
 .prose-ai pre {
   position: relative;
   border-radius: 8px;
-  overflow: hidden;
+  overflow-x: auto;
   margin: 0.75rem 0;
 }
 
-.prose-ai table {
+.prose-ai .table-scroll-wrapper {
   width: 100%;
-  border-collapse: collapse;
+  max-width: 100%;
+  max-height: 65vh;
+  overflow-x: auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   margin: 0.75rem 0;
-  font-size: 0.9rem;
+  border: 1px solid #E8E4DA;
+  border-radius: 0.5rem;
+}
+.dark .prose-ai .table-scroll-wrapper {
+  border-color: #3a3732;
+}
+
+.prose-ai table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 0;
+  font-size: 0.875rem;
 }
 .prose-ai th, .prose-ai td {
-  border: 1px solid #E8E4DA;
-  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid #E8E4DA;
+  border-right: 1px solid #E8E4DA;
+  padding: 0.5rem 0.75rem;
   text-align: left;
+  vertical-align: top;
+  min-width: 5.5rem;
+}
+.prose-ai th:last-child, .prose-ai td:last-child {
+  border-right: 0;
+}
+.prose-ai tbody tr:last-child td {
+  border-bottom: 0;
 }
 .dark .prose-ai th, .dark .prose-ai td {
   border-color: #3a3732;
@@ -186,6 +213,10 @@ textarea {
 .prose-ai th {
   background: #F7F5F0;
   font-weight: 600;
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 .dark .prose-ai th {
   background: #2a2825;

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useCallback } from 'react'
 import MessageBubble from './MessageBubble'
 import { getDomainById } from '../utils/domains'
 
@@ -73,10 +73,35 @@ export default function MessageList({
   memoryEnabled,
   memoryCount,
 }) {
-  const bottomRef = useRef(null)
+  const containerRef = useRef(null)
+  const isAtBottomRef = useRef(true)
+  const prevCountRef = useRef(messages.length)
 
+  const handleScroll = useCallback(() => {
+    const el = containerRef.current
+    if (!el) return
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    isAtBottomRef.current = distanceFromBottom < 80
+  }, [])
+
+  // Keep viewport anchored cleanly without restarting smooth scroll on every token
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const el = containerRef.current
+    if (!el) return
+
+    const messageAdded = messages.length > prevCountRef.current
+    prevCountRef.current = messages.length
+
+    if (messageAdded) {
+      isAtBottomRef.current = true
+    }
+
+    if (!isAtBottomRef.current) return
+
+    const raf = requestAnimationFrame(() => {
+      el.scrollTop = el.scrollHeight
+    })
+    return () => cancelAnimationFrame(raf)
   }, [messages, isStreaming])
 
   if (messages.length === 0) {
@@ -94,14 +119,28 @@ export default function MessageList({
     )
   }
 
+  const lastMessage = messages[messages.length - 1]
+  const hasStreamingContent =
+    lastMessage?.role === 'assistant' && lastMessage.content?.length > 0
+  const showTypingIndicator = isStreaming && !hasStreamingContent
+
   return (
-    <div className="flex-1 overflow-y-auto">
+    <div
+      ref={containerRef}
+      onScroll={handleScroll}
+      style={{ overflowAnchor: 'none' }}
+      className="flex-1 overflow-y-auto"
+    >
       <div className="max-w-3xl mx-auto px-4 py-6">
-        {messages.map((msg) => (
-          <MessageBubble key={msg.id} message={msg} isRtl={isRtl} />
+        {messages.map((msg, idx) => (
+          <MessageBubble
+            key={msg.id}
+            message={msg}
+            isRtl={isRtl}
+            isStreaming={isStreaming && idx === messages.length - 1}
+          />
         ))}
-        {isStreaming && <TypingIndicator isWaking={isWaking} />}
-        <div ref={bottomRef} />
+        {showTypingIndicator && <TypingIndicator isWaking={isWaking} />}
       </div>
     </div>
   )
