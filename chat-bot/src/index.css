@@ -80,7 +80,7 @@ pre {
 /* Textarea auto-resize */
 textarea {
   resize: none;
-  overflow: hidden;
+  overflow-y: auto;
   field-sizing: content;
   min-height: 1.5rem;
   max-height: 10rem;

@@ -47,6 +47,7 @@ export default function InputBar({
 
   const textareaRef = useRef(null)
   const menuContainerRef = useRef(null)
+  const langContainerRef = useRef(null)
   const photoInputRef = useRef(null)
   const docInputRef = useRef(null)
 
@@ -70,16 +71,22 @@ export default function InputBar({
     ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`
   }, [text])
 
-  // Close + menu on outside click or Escape
+  // Close popovers on outside click or Escape
   useEffect(() => {
-    if (!attachMenuOpen) return
+    if (!attachMenuOpen && !langOpen) return
     const onPointerDown = (e) => {
-      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target)) {
+      if (attachMenuOpen && menuContainerRef.current && !menuContainerRef.current.contains(e.target)) {
         setAttachMenuOpen(false)
+      }
+      if (langOpen && langContainerRef.current && !langContainerRef.current.contains(e.target)) {
+        setLangOpen(false)
       }
     }
     const onKey = (e) => {
-      if (e.key === 'Escape') setAttachMenuOpen(false)
+      if (e.key === 'Escape') {
+        setAttachMenuOpen(false)
+        setLangOpen(false)
+      }
     }
     document.addEventListener('mousedown', onPointerDown)
     document.addEventListener('keydown', onKey)
@@ -87,7 +94,7 @@ export default function InputBar({
       document.removeEventListener('mousedown', onPointerDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [attachMenuOpen])
+  }, [attachMenuOpen, langOpen])
 
   const appendAttachment = useCallback((item) => {
     setAttachments((prev) => {
@@ -237,8 +244,11 @@ export default function InputBar({
   const currentLang = LANGUAGES.find((l) => l.code === languageCode) || LANGUAGES[0]
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !disabled && !processingLabel
 
+  const iconBtnClass =
+    'w-8 h-8 rounded-lg flex items-center justify-center transition-colors text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA] hover:bg-[#EFECE4] dark:hover:bg-[#2a2825]'
+
   return (
-    <div className="border-t border-[#E8E4DA] dark:border-[#2a2825] bg-[#FCFBF8] dark:bg-[#141312] px-4 py-3">
+    <div className="border-t border-[#E8E4DA] dark:border-[#2a2825] bg-[#FCFBF8] dark:bg-[#141312] px-2.5 py-2 sm:px-4 sm:py-3">
       <div className="max-w-3xl mx-auto">
         {/* Voice error notice */}
         {voiceError && (
@@ -336,122 +346,41 @@ export default function InputBar({
           </div>
         )}
 
-        <div className="flex items-end gap-2">
-          {/* Hidden file pickers */}
-          <input
-            ref={photoInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={(e) => {
-              handleImageFiles(e.target.files)
-              e.target.value = ''
-            }}
-            className="hidden"
-          />
-          <input
-            ref={docInputRef}
-            type="file"
-            accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/rtf,text/plain,.pdf,.doc,.docx,.rtf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.yaml,.yml,.log,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.cs,.go,.rs,.sql"
-            multiple
-            onChange={(e) => {
-              handleDocumentFiles(e.target.files)
-              e.target.value = ''
-            }}
-            className="hidden"
-          />
+        {/* Hidden file pickers */}
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          onChange={(e) => {
+            handleImageFiles(e.target.files)
+            e.target.value = ''
+          }}
+          className="hidden"
+        />
+        <input
+          ref={docInputRef}
+          type="file"
+          accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/rtf,text/plain,.pdf,.doc,.docx,.rtf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.yaml,.yml,.log,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.cs,.go,.rs,.sql"
+          multiple
+          onChange={(e) => {
+            handleDocumentFiles(e.target.files)
+            e.target.value = ''
+          }}
+          className="hidden"
+        />
 
-          {/* Composer pill */}
-          <div className={[
-            'flex-1 flex items-end gap-2 rounded-2xl border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] px-3 py-2.5 shadow-sm',
-            isListening ? 'border-red-400 dark:border-red-600' : '',
-          ].join(' ')}>
-            {/* + Attachment menu trigger */}
-            <div ref={menuContainerRef} className="relative flex-shrink-0 pb-0.5">
-              <button
-                type="button"
-                onClick={() => setAttachMenuOpen((v) => !v)}
-                disabled={disabled}
-                title="Add photos, camera, documents, or screenshot"
-                aria-label="Add photos, camera, documents, or screenshot"
-                aria-expanded={attachMenuOpen}
-                className={[
-                  'p-1.5 rounded-lg transition-colors text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA] hover:bg-[#EFECE4] dark:hover:bg-[#2a2825]',
-                  attachMenuOpen ? 'bg-[#EFECE4] dark:bg-[#2a2825] text-[#1E1D1B] dark:text-[#E8E4DA]' : '',
-                ].join(' ')}
-              >
-                <Plus size={17} className={`transition-transform duration-150 ${attachMenuOpen ? 'rotate-45' : ''}`} />
-              </button>
-
-              {attachMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute bottom-full mb-2 left-0 w-56 bg-white dark:bg-[#1e1e1c] border border-[#E8E4DA] dark:border-[#2a2825] rounded-xl shadow-lg z-50 overflow-hidden py-1.5"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setAttachMenuOpen(false)
-                      photoInputRef.current?.click()
-                    }}
-                    className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
-                  >
-                    <Image size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
-                    <div>
-                      <div className="font-medium">Photos</div>
-                      <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">All image types</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setAttachMenuOpen(false)
-                      setCameraOpen(true)
-                    }}
-                    className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
-                  >
-                    <Camera size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
-                    <div>
-                      <div className="font-medium">Camera</div>
-                      <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">Take a picture</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setAttachMenuOpen(false)
-                      docInputRef.current?.click()
-                    }}
-                    className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
-                  >
-                    <FileText size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
-                    <div>
-                      <div className="font-medium">Documents</div>
-                      <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">PDF, Word, TXT, CSV…</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleScreenshot}
-                    className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
-                  >
-                    <Monitor size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
-                    <div>
-                      <div className="font-medium">Take a screenshot</div>
-                      <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">Capture screen, window, or tab</div>
-                    </div>
-                  </button>
-                </div>
-              )}
-            </div>
-
+        {/* Unified responsive composer card */}
+        <div
+          className={[
+            'w-full rounded-2xl border bg-white dark:bg-[#1e1e1c] shadow-sm transition-colors',
+            isListening
+              ? 'border-red-400 dark:border-red-600'
+              : 'border-[#E8E4DA] dark:border-[#2a2825] focus-within:border-[#c9c3b6] dark:focus-within:border-[#3f3c37]',
+          ].join(' ')}
+        >
+          {/* Full-width text input */}
+          <div className="px-3.5 pt-2.5 pb-1">
             <textarea
               ref={textareaRef}
               value={text}
@@ -462,115 +391,211 @@ export default function InputBar({
               rows={1}
               disabled={disabled}
               dir={isRtl ? 'rtl' : 'ltr'}
-              className="flex-1 bg-transparent outline-none text-sm text-[#1E1D1B] dark:text-[#E8E4DA] placeholder:text-[#6E6A63] dark:placeholder:text-[#9b9690] resize-none py-0.5 leading-relaxed"
+              className="w-full bg-transparent outline-none text-sm text-[#1E1D1B] dark:text-[#E8E4DA] placeholder:text-[#6E6A63] dark:placeholder:text-[#9b9690] resize-none leading-relaxed"
               style={{ maxHeight: '10rem' }}
             />
+          </div>
 
-            <div className="flex items-center gap-1 pb-0.5 flex-shrink-0">
-              {/* Voice button */}
+          {/* Uniform balanced action bar (works cleanly on mobile & desktop) */}
+          <div className="flex items-center justify-between px-2 pb-2 pt-0.5">
+            {/* Left cluster: + menu, Language, Clear, Download */}
+            <div className="flex items-center gap-1">
+              {/* + Attachment menu trigger */}
+              <div ref={menuContainerRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLangOpen(false)
+                    setAttachMenuOpen((v) => !v)
+                  }}
+                  disabled={disabled}
+                  title="Add photos, camera, documents, or screenshot"
+                  aria-label="Add photos, camera, documents, or screenshot"
+                  aria-expanded={attachMenuOpen}
+                  className={[
+                    iconBtnClass,
+                    attachMenuOpen ? 'bg-[#EFECE4] dark:bg-[#2a2825] text-[#1E1D1B] dark:text-[#E8E4DA]' : '',
+                  ].join(' ')}
+                >
+                  <Plus size={17} className={`transition-transform duration-150 ${attachMenuOpen ? 'rotate-45' : ''}`} />
+                </button>
+
+                {attachMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute bottom-full mb-2 left-0 w-56 bg-white dark:bg-[#1e1e1c] border border-[#E8E4DA] dark:border-[#2a2825] rounded-xl shadow-lg z-50 overflow-hidden py-1.5"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachMenuOpen(false)
+                        photoInputRef.current?.click()
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
+                    >
+                      <Image size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
+                      <div>
+                        <div className="font-medium">Photos</div>
+                        <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">All image types</div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachMenuOpen(false)
+                        setCameraOpen(true)
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
+                    >
+                      <Camera size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
+                      <div>
+                        <div className="font-medium">Camera</div>
+                        <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">Take a picture</div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAttachMenuOpen(false)
+                        docInputRef.current?.click()
+                      }}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
+                    >
+                      <FileText size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
+                      <div>
+                        <div className="font-medium">Documents</div>
+                        <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">PDF, Word, TXT, CSV…</div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleScreenshot}
+                      className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
+                    >
+                      <Monitor size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
+                      <div>
+                        <div className="font-medium">Take a screenshot</div>
+                        <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">Capture screen, window, or tab</div>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Language selector */}
+              <div ref={langContainerRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachMenuOpen(false)
+                    setLangOpen((v) => !v)
+                  }}
+                  className="h-8 px-2 rounded-lg flex items-center gap-1 text-xs text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA] hover:bg-[#EFECE4] dark:hover:bg-[#2a2825] transition-colors"
+                  title="Select language"
+                  aria-label="Select language"
+                  aria-expanded={langOpen}
+                >
+                  <Languages size={15} />
+                  <span>{currentLang.code.toUpperCase()}</span>
+                  <ChevronDown size={11} />
+                </button>
+
+                {langOpen && (
+                  <div className="absolute bottom-full mb-2 left-0 w-52 bg-white dark:bg-[#1e1e1c] border border-[#E8E4DA] dark:border-[#2a2825] rounded-xl shadow-lg z-50 overflow-hidden">
+                    <div className="py-1 max-h-64 overflow-y-auto">
+                      {LANGUAGES.map((lang) => (
+                        <button
+                          type="button"
+                          key={lang.code}
+                          onClick={() => {
+                            onLanguageChange(lang.code)
+                            setLangOpen(false)
+                          }}
+                          className={[
+                            'w-full text-left px-3 py-2 text-xs transition-colors',
+                            lang.code === languageCode
+                              ? 'bg-[#EFECE4] dark:bg-[#2a2825] text-[#1E1D1B] dark:text-[#E8E4DA] font-medium'
+                              : 'text-[#6E6A63] dark:text-[#9b9690] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA]',
+                          ].join(' ')}
+                        >
+                          {lang.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Clear */}
+              <button
+                type="button"
+                onClick={onClear}
+                title="Clear conversation"
+                className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors text-[#6E6A63] dark:text-[#9b9690] hover:text-red-500 dark:hover:text-red-400 hover:bg-[#EFECE4] dark:hover:bg-[#2a2825]"
+                aria-label="Clear conversation"
+              >
+                <Trash2 size={15} />
+              </button>
+
+              {/* Download */}
+              <button
+                type="button"
+                onClick={onExport}
+                title="Download transcript"
+                className={iconBtnClass}
+                aria-label="Download transcript"
+              >
+                <Download size={15} />
+              </button>
+            </div>
+
+            {/* Right cluster: Voice & Send/Stop */}
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={startVoice}
                 disabled={!isSupported}
                 title={isSupported ? (isListening ? 'Stop recording' : 'Voice input') : 'Voice not supported in this browser'}
                 className={[
-                  'p-1.5 rounded-lg transition-colors',
+                  'w-8 h-8 rounded-lg flex items-center justify-center transition-colors',
                   isListening
-                    ? 'text-red-500 recording-pulse'
-                    : 'text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA]',
+                    ? 'text-red-500 bg-red-50 dark:bg-red-950/40 recording-pulse'
+                    : 'text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA] hover:bg-[#EFECE4] dark:hover:bg-[#2a2825]',
                   !isSupported ? 'opacity-40 cursor-not-allowed' : '',
                 ].join(' ')}
                 aria-label={isListening ? 'Stop recording' : 'Start voice input'}
               >
-                {isListening ? <MicOff size={17} /> : <Mic size={17} />}
+                {isListening ? <MicOff size={16} /> : <Mic size={16} />}
               </button>
 
-              {/* Send / Stop */}
               {isStreaming ? (
                 <button
                   type="button"
                   onClick={onStop}
-                  className="p-1.5 rounded-lg bg-[#1E1D1B] dark:bg-[#E8E4DA] text-white dark:text-[#1E1D1B] hover:opacity-80 transition-opacity"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center bg-[#1E1D1B] dark:bg-[#E8E4DA] text-white dark:text-[#1E1D1B] hover:opacity-80 transition-opacity"
                   aria-label="Stop generation"
                 >
-                  <Square size={15} />
+                  <Square size={14} />
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handleSend}
                   disabled={!canSend}
-                  className="p-1.5 rounded-lg bg-[#1E1D1B] dark:bg-[#E8E4DA] text-white dark:text-[#1E1D1B] hover:opacity-80 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center bg-[#1E1D1B] dark:bg-[#E8E4DA] text-white dark:text-[#1E1D1B] hover:opacity-80 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
                   aria-label="Send message"
                 >
                   <Send size={15} />
                 </button>
               )}
             </div>
-          </div>
-
-          {/* Right toolbar */}
-          <div className="flex items-center gap-1 pb-1">
-            {/* Language selector */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setLangOpen((v) => !v)}
-                className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] text-xs text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA] hover:border-[#1E1D1B] dark:hover:border-[#E8E4DA] transition-colors"
-                aria-label="Select language"
-              >
-                <Languages size={14} />
-                <span className="hidden sm:inline">{currentLang.code.toUpperCase()}</span>
-                <ChevronDown size={11} />
-              </button>
-
-              {langOpen && (
-                <div className="absolute bottom-full mb-2 right-0 w-52 bg-white dark:bg-[#1e1e1c] border border-[#E8E4DA] dark:border-[#2a2825] rounded-xl shadow-lg z-50 overflow-hidden">
-                  <div className="py-1 max-h-64 overflow-y-auto">
-                    {LANGUAGES.map((lang) => (
-                      <button
-                        type="button"
-                        key={lang.code}
-                        onClick={() => {
-                          onLanguageChange(lang.code)
-                          setLangOpen(false)
-                        }}
-                        className={[
-                          'w-full text-left px-3 py-2 text-xs transition-colors',
-                          lang.code === languageCode
-                            ? 'bg-[#EFECE4] dark:bg-[#2a2825] text-[#1E1D1B] dark:text-[#E8E4DA] font-medium'
-                            : 'text-[#6E6A63] dark:text-[#9b9690] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA]',
-                        ].join(' ')}
-                      >
-                        {lang.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Clear */}
-            <button
-              type="button"
-              onClick={onClear}
-              title="Clear conversation"
-              className="p-1.5 rounded-lg border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] text-[#6E6A63] dark:text-[#9b9690] hover:text-red-500 dark:hover:text-red-400 hover:border-red-300 dark:hover:border-red-800 transition-colors"
-              aria-label="Clear conversation"
-            >
-              <Trash2 size={15} />
-            </button>
-
-            {/* Download */}
-            <button
-              type="button"
-              onClick={onExport}
-              title="Download transcript"
-              className="p-1.5 rounded-lg border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA] hover:border-[#1E1D1B] dark:hover:border-[#E8E4DA] transition-colors"
-              aria-label="Download transcript"
-            >
-              <Download size={15} />
-            </button>
           </div>
         </div>
 
