@@ -2,7 +2,7 @@ import { memo, useState, useCallback } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { Copy, Check } from 'lucide-react'
+import { Copy, Check, FileText, X } from 'lucide-react'
 
 const REMARK_PLUGINS = [remarkGfm]
 const REHYPE_PLUGINS = [rehypeHighlight]
@@ -74,28 +74,99 @@ const markdownComponents = {
 }
 
 const MessageBubble = memo(function MessageBubble({ message, isRtl, isStreaming = false }) {
+  const [previewImg, setPreviewImg] = useState(null)
   const isUser = message.role === 'user'
+  const hasImages = Array.isArray(message.images) && message.images.length > 0
+  const hasDocs = Array.isArray(message.documents) && message.documents.length > 0
+
   if (!isUser && !message.content) return null
   const dir = isRtl ? 'rtl' : 'ltr'
 
   if (isUser) {
     return (
-      <div className="flex justify-end mb-6">
-        <div className="flex flex-col items-end gap-1 max-w-[85%] sm:max-w-[80%]">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs font-medium text-[#6E6A63] dark:text-[#9b9690]">You</span>
-            <div className="w-6 h-6 rounded-full bg-[#6E6A63] dark:bg-[#9b9690] flex items-center justify-center flex-shrink-0">
-              <span className="text-white text-[10px] font-bold">Y</span>
+      <>
+        <div className="flex justify-end mb-6">
+          <div className="flex flex-col items-end gap-1.5 max-w-[85%] sm:max-w-[80%]">
+            <div className="flex items-center gap-2 mb-0.5">
+              <span className="text-xs font-medium text-[#6E6A63] dark:text-[#9b9690]">You</span>
+              <div className="w-6 h-6 rounded-full bg-[#6E6A63] dark:bg-[#9b9690] flex items-center justify-center flex-shrink-0">
+                <span className="text-white text-[10px] font-bold">Y</span>
+              </div>
             </div>
-          </div>
-          <div
-            className="bg-[#EFECE4] dark:bg-[#2a2825] rounded-2xl px-4 py-3 text-sm text-[#1E1D1B] dark:text-[#E8E4DA] whitespace-pre-wrap break-words"
-            dir={dir}
-          >
-            {message.content}
+
+            {hasImages && (
+              <div className="flex flex-wrap justify-end gap-2">
+                {message.images.map((img, idx) => (
+                  <button
+                    type="button"
+                    key={img.id || idx}
+                    onClick={() => setPreviewImg(img)}
+                    className="rounded-xl overflow-hidden border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] hover:opacity-95 transition-opacity"
+                    title="Click to zoom image"
+                  >
+                    <img
+                      src={img.dataUrl}
+                      alt={img.name || 'Attached image'}
+                      className="max-h-52 max-w-[220px] sm:max-w-[260px] object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {hasDocs && (
+              <div className="flex flex-wrap justify-end gap-1.5">
+                {message.documents.map((doc, idx) => (
+                  <div
+                    key={doc.id || idx}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] text-xs text-[#1E1D1B] dark:text-[#E8E4DA]"
+                  >
+                    <FileText size={13} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
+                    <span className="truncate max-w-[180px] font-medium">{doc.name}</span>
+                    {doc.pageCount ? (
+                      <span className="text-[10px] text-[#6E6A63] dark:text-[#9b9690]">({doc.pageCount}p)</span>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {message.content && (
+              <div
+                className="bg-[#EFECE4] dark:bg-[#2a2825] rounded-2xl px-4 py-3 text-sm text-[#1E1D1B] dark:text-[#E8E4DA] whitespace-pre-wrap break-words"
+                dir={dir}
+              >
+                {message.content}
+              </div>
+            )}
           </div>
         </div>
-      </div>
+
+        {previewImg && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
+            onClick={() => setPreviewImg(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Image preview"
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewImg(null)}
+              className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors"
+              aria-label="Close preview"
+            >
+              <X size={20} />
+            </button>
+            <img
+              src={previewImg.dataUrl}
+              alt={previewImg.name || 'Preview'}
+              className="max-w-full max-h-[85vh] rounded-xl object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        )}
+      </>
     )
   }
 

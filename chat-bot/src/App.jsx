@@ -140,8 +140,14 @@ export default function App() {
     }, [flushStreamingBuffer, removeLastEmptyAssistant]),
   })
 
-  const handleSend = useCallback(async (text) => {
+  const handleSend = useCallback(async (payload) => {
     if (isStreaming) return
+
+    const text = typeof payload === 'string' ? payload : (payload?.text || '')
+    const images = typeof payload === 'object' && Array.isArray(payload?.images) ? payload.images : []
+    const documents = typeof payload === 'object' && Array.isArray(payload?.documents) ? payload.documents : []
+    if (!text.trim() && images.length === 0 && documents.length === 0) return
+
     setApiError(null)
     streamingSessionIdRef.current = activeId
 
@@ -149,6 +155,8 @@ export default function App() {
       id: generateMessageId(),
       role: 'user',
       content: text,
+      ...(images.length > 0 ? { images } : {}),
+      ...(documents.length > 0 ? { documents } : {}),
       timestamp: Date.now(),
     }
     addMessage(activeId, userMsg)
@@ -168,7 +176,16 @@ export default function App() {
     const apiMessages = [...history, userMsg]
       .filter((m) => m.role === 'user' || m.role === 'assistant')
       .slice(-30)
-      .map((m) => ({ role: m.role, content: m.content }))
+      .map((m) => ({
+        role: m.role,
+        content: m.content,
+        ...(m.images?.length
+          ? { images: m.images.map(({ name, dataUrl }) => ({ name, dataUrl })) }
+          : {}),
+        ...(m.documents?.length
+          ? { documents: m.documents.map(({ name, text: docText }) => ({ name, text: docText })) }
+          : {}),
+      }))
 
     // Build cross-chat memory from previous sessions (if enabled)
     const memoryContext = memoryEnabled ? buildMemoryContext(sessions, activeId) : null

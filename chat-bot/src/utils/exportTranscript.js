@@ -23,7 +23,13 @@ export function exportTranscript({ title, messages, persona, language }) {
       ? new Date(msg.timestamp).toLocaleTimeString()
       : ''
     lines.push(`[${ts}] ${role}:`)
-    lines.push(msg.content)
+    if (msg.images?.length) {
+      lines.push(`[Images: ${msg.images.map((i) => i.name).join(', ')}]`)
+    }
+    if (msg.documents?.length) {
+      lines.push(`[Documents: ${msg.documents.map((d) => d.name).join(', ')}]`)
+    }
+    if (msg.content) lines.push(msg.content)
     lines.push(``)
   }
 

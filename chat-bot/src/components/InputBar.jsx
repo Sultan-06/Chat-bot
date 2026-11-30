@@ -1,7 +1,30 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
-import { Send, Square, Mic, MicOff, Languages, Trash2, Download, ChevronDown } from 'lucide-react'
+import {
+  Send,
+  Square,
+  Mic,
+  MicOff,
+  Languages,
+  Trash2,
+  Download,
+  ChevronDown,
+  Plus,
+  Image,
+  Camera,
+  FileText,
+  Monitor,
+  X,
+  Loader2,
+} from 'lucide-react'
 import { LANGUAGES } from '../utils/languages'
 import { useVoiceInput } from '../hooks/useVoiceInput'
+import {
+  MAX_ATTACHMENTS,
+  prepareImageAttachment,
+  captureScreenshotAttachment,
+  readDocumentAttachment,
+} from '../utils/attachments'
+import CameraModal from './CameraModal'
 
 export default function InputBar({
   onSend,
@@ -16,7 +39,16 @@ export default function InputBar({
 }) {
   const [text, setText] = useState('')
   const [langOpen, setLangOpen] = useState(false)
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [attachments, setAttachments] = useState([])
+  const [processingLabel, setProcessingLabel] = useState(null)
+  const [attachNotice, setAttachNotice] = useState(null)
+
   const textareaRef = useRef(null)
+  const menuContainerRef = useRef(null)
+  const photoInputRef = useRef(null)
+  const docInputRef = useRef(null)
 
   const handleTranscript = useCallback((transcript, isFinal) => {
     setText((prev) => {
@@ -38,13 +70,159 @@ export default function InputBar({
     ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`
   }, [text])
 
+  // Close + menu on outside click or Escape
+  useEffect(() => {
+    if (!attachMenuOpen) return
+    const onPointerDown = (e) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target)) {
+        setAttachMenuOpen(false)
+      }
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') setAttachMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [attachMenuOpen])
+
+  const appendAttachment = useCallback((item) => {
+    setAttachments((prev) => {
+      if (prev.length >= MAX_ATTACHMENTS) {
+        setAttachNotice({ text: `You can attach up to ${MAX_ATTACHMENTS} items per message.`, showPhotosShortcut: false })
+        return prev
+      }
+      return [...prev, item]
+    })
+  }, [])
+
+  const handleRemoveAttachment = useCallback((id) => {
+    setAttachments((prev) => prev.filter((a) => a.id !== id))
+  }, [])
+
+  const handleImageFiles = useCallback(
+    async (files) => {
+      const list = Array.from(files || [])
+      if (list.length === 0) return
+
+      setAttachNotice(null)
+      const slotsLeft = MAX_ATTACHMENTS - attachments.length
+      if (slotsLeft <= 0) {
+        setAttachNotice({ text: `Maximum ${MAX_ATTACHMENTS} attachments allowed per message.`, showPhotosShortcut: false })
+        return
+      }
+
+      setProcessingLabel('Preparing image…')
+      try {
+        for (const file of list.slice(0, slotsLeft)) {
+          const item = await prepareImageAttachment(file, file.name)
+          appendAttachment(item)
+        }
+        if (list.length > slotsLeft) {
+          setAttachNotice({ text: `Only the first ${slotsLeft} image(s) were attached (limit ${MAX_ATTACHMENTS}).`, showPhotosShortcut: false })
+        }
+      } catch (err) {
+        setAttachNotice({ text: err?.message || 'Could not process image.', showPhotosShortcut: false })
+      } finally {
+        setProcessingLabel(null)
+        textareaRef.current?.focus()
+      }
+    },
+    [attachments.length, appendAttachment]
+  )
+
+  const handleDocumentFiles = useCallback(
+    async (files) => {
+      const list = Array.from(files || [])
+      if (list.length === 0) return
+
+      setAttachNotice(null)
+      const slotsLeft = MAX_ATTACHMENTS - attachments.length
+      if (slotsLeft <= 0) {
+        setAttachNotice({ text: `Maximum ${MAX_ATTACHMENTS} attachments allowed per message.`, showPhotosShortcut: false })
+        return
+      }
+
+      for (const file of list.slice(0, slotsLeft)) {
+        setProcessingLabel(`Reading ${file.name}…`)
+        try {
+          const item = await readDocumentAttachment(file)
+          appendAttachment(item)
+        } catch (err) {
+          setAttachNotice({ text: err?.message || `Could not read ${file.name}.`, showPhotosShortcut: false })
+        }
+      }
+      setProcessingLabel(null)
+      textareaRef.current?.focus()
+    },
+    [attachments.length, appendAttachment]
+  )
+
+  const handleScreenshot = useCallback(async () => {
+    setAttachMenuOpen(false)
+    setAttachNotice(null)
+
+    if (attachments.length >= MAX_ATTACHMENTS) {
+      setAttachNotice({ text: `Maximum ${MAX_ATTACHMENTS} attachments allowed per message.`, showPhotosShortcut: false })
+      return
+    }
+
+    setProcessingLabel('Capturing screenshot…')
+    try {
+      const item = await captureScreenshotAttachment()
+      appendAttachment(item)
+      textareaRef.current?.focus()
+    } catch (err) {
+      if (err?.code === 'CANCELLED') {
+        // User closed picker
+      } else if (err?.code === 'UNSUPPORTED_SCREENSHOT') {
+        setAttachNotice({ text: err.message, showPhotosShortcut: true })
+      } else {
+        setAttachNotice({ text: err?.message || 'Screenshot capture failed.', showPhotosShortcut: false })
+      }
+    } finally {
+      setProcessingLabel(null)
+    }
+  }, [attachments.length, appendAttachment])
+
+  const handlePaste = useCallback(
+    (e) => {
+      const files = Array.from(e.clipboardData?.files || [])
+      const images = files.filter((f) => f.type.startsWith('image/'))
+      if (images.length > 0) {
+        e.preventDefault()
+        handleImageFiles(images)
+      }
+    },
+    [handleImageFiles]
+  )
+
   const handleSend = useCallback(() => {
     const trimmed = text.trim()
-    if (!trimmed || isStreaming) return
-    onSend(trimmed)
+    if ((!trimmed && attachments.length === 0) || isStreaming || processingLabel) return
+
+    const images = attachments
+      .filter((a) => a.kind === 'image')
+      .map(({ id, name, dataUrl }) => ({ id, name, dataUrl }))
+    const documents = attachments
+      .filter((a) => a.kind === 'document')
+      .map(({ id, name, text: docText, pageCount, truncated }) => ({
+        id,
+        name,
+        text: docText,
+        pageCount,
+        truncated,
+      }))
+
+    onSend({ text: trimmed, images, documents })
     setText('')
+    setAttachments([])
+    setAttachNotice(null)
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
-  }, [text, isStreaming, onSend])
+  }, [text, attachments, isStreaming, processingLabel, onSend])
 
   const handleKeyDown = useCallback(
     (e) => {
@@ -57,6 +235,7 @@ export default function InputBar({
   )
 
   const currentLang = LANGUAGES.find((l) => l.code === languageCode) || LANGUAGES[0]
+  const canSend = (text.trim().length > 0 || attachments.length > 0) && !disabled && !processingLabel
 
   return (
     <div className="border-t border-[#E8E4DA] dark:border-[#2a2825] bg-[#FCFBF8] dark:bg-[#141312] px-4 py-3">
@@ -68,18 +247,218 @@ export default function InputBar({
           </div>
         )}
 
+        {/* Attachment notice / error */}
+        {attachNotice && (
+          <div className="mb-2 flex items-center justify-between gap-2 text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{attachNotice.text}</span>
+              {attachNotice.showPhotosShortcut && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachNotice(null)
+                    photoInputRef.current?.click()
+                  }}
+                  className="underline font-medium hover:opacity-80"
+                >
+                  Open Photos
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setAttachNotice(null)}
+              className="p-0.5 rounded hover:bg-amber-200/40 dark:hover:bg-amber-800/40 flex-shrink-0"
+              aria-label="Dismiss notice"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
+        {/* Selected attachment previews + processing chip */}
+        {(attachments.length > 0 || processingLabel) && (
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            {attachments.map((att) =>
+              att.kind === 'image' ? (
+                <div
+                  key={att.id}
+                  className="relative group w-14 h-14 rounded-xl overflow-hidden border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c]"
+                >
+                  <img
+                    src={att.dataUrl}
+                    alt={att.name}
+                    className="w-full h-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAttachment(att.id)}
+                    className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black transition-colors"
+                    aria-label={`Remove ${att.name}`}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              ) : (
+                <div
+                  key={att.id}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] text-xs text-[#1E1D1B] dark:text-[#E8E4DA] max-w-[230px]"
+                >
+                  <FileText size={14} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{att.name}</div>
+                    {(att.pageCount || att.truncated) && (
+                      <div className="text-[10px] text-[#6E6A63] dark:text-[#9b9690]">
+                        {att.pageCount ? `${att.pageCount}p` : ''}
+                        {att.pageCount && att.truncated ? ' · ' : ''}
+                        {att.truncated ? 'trimmed to fit' : ''}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAttachment(att.id)}
+                    className="p-0.5 rounded-full text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA] flex-shrink-0"
+                    aria-label={`Remove ${att.name}`}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )
+            )}
+
+            {processingLabel && (
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] text-xs text-[#6E6A63] dark:text-[#9b9690]">
+                <Loader2 size={13} className="animate-spin" />
+                <span>{processingLabel}</span>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="flex items-end gap-2">
+          {/* Hidden file pickers */}
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={(e) => {
+              handleImageFiles(e.target.files)
+              e.target.value = ''
+            }}
+            className="hidden"
+          />
+          <input
+            ref={docInputRef}
+            type="file"
+            accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/rtf,text/plain,.pdf,.doc,.docx,.rtf,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.yaml,.yml,.log,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.cs,.go,.rs,.sql"
+            multiple
+            onChange={(e) => {
+              handleDocumentFiles(e.target.files)
+              e.target.value = ''
+            }}
+            className="hidden"
+          />
+
           {/* Composer pill */}
           <div className={[
-            'flex-1 flex items-end gap-2 rounded-2xl border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] px-4 py-2.5 shadow-sm',
+            'flex-1 flex items-end gap-2 rounded-2xl border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] px-3 py-2.5 shadow-sm',
             isListening ? 'border-red-400 dark:border-red-600' : '',
           ].join(' ')}>
+            {/* + Attachment menu trigger */}
+            <div ref={menuContainerRef} className="relative flex-shrink-0 pb-0.5">
+              <button
+                type="button"
+                onClick={() => setAttachMenuOpen((v) => !v)}
+                disabled={disabled}
+                title="Add photos, camera, documents, or screenshot"
+                aria-label="Add photos, camera, documents, or screenshot"
+                aria-expanded={attachMenuOpen}
+                className={[
+                  'p-1.5 rounded-lg transition-colors text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA] hover:bg-[#EFECE4] dark:hover:bg-[#2a2825]',
+                  attachMenuOpen ? 'bg-[#EFECE4] dark:bg-[#2a2825] text-[#1E1D1B] dark:text-[#E8E4DA]' : '',
+                ].join(' ')}
+              >
+                <Plus size={17} className={`transition-transform duration-150 ${attachMenuOpen ? 'rotate-45' : ''}`} />
+              </button>
+
+              {attachMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute bottom-full mb-2 left-0 w-56 bg-white dark:bg-[#1e1e1c] border border-[#E8E4DA] dark:border-[#2a2825] rounded-xl shadow-lg z-50 overflow-hidden py-1.5"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenuOpen(false)
+                      photoInputRef.current?.click()
+                    }}
+                    className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
+                  >
+                    <Image size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
+                    <div>
+                      <div className="font-medium">Photos</div>
+                      <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">All image types</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenuOpen(false)
+                      setCameraOpen(true)
+                    }}
+                    className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
+                  >
+                    <Camera size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
+                    <div>
+                      <div className="font-medium">Camera</div>
+                      <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">Take a picture</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachMenuOpen(false)
+                      docInputRef.current?.click()
+                    }}
+                    className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
+                  >
+                    <FileText size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
+                    <div>
+                      <div className="font-medium">Documents</div>
+                      <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">PDF, Word, TXT, CSV…</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleScreenshot}
+                    className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left text-xs text-[#1E1D1B] dark:text-[#E8E4DA] hover:bg-[#FAF9F5] dark:hover:bg-[#252320] transition-colors"
+                  >
+                    <Monitor size={15} className="text-[#6E6A63] dark:text-[#9b9690] flex-shrink-0" />
+                    <div>
+                      <div className="font-medium">Take a screenshot</div>
+                      <div className="text-[11px] text-[#6E6A63] dark:text-[#9b9690]">Capture screen, window, or tab</div>
+                    </div>
+                  </button>
+                </div>
+              )}
+            </div>
+
             <textarea
               ref={textareaRef}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Type a message..."
+              onPaste={handlePaste}
+              placeholder={attachments.length > 0 ? 'Add a message about your file(s)...' : 'Type a message...'}
               rows={1}
               disabled={disabled}
               dir={isRtl ? 'rtl' : 'ltr'}
@@ -90,6 +469,7 @@ export default function InputBar({
             <div className="flex items-center gap-1 pb-0.5 flex-shrink-0">
               {/* Voice button */}
               <button
+                type="button"
                 onClick={startVoice}
                 disabled={!isSupported}
                 title={isSupported ? (isListening ? 'Stop recording' : 'Voice input') : 'Voice not supported in this browser'}
@@ -108,6 +488,7 @@ export default function InputBar({
               {/* Send / Stop */}
               {isStreaming ? (
                 <button
+                  type="button"
                   onClick={onStop}
                   className="p-1.5 rounded-lg bg-[#1E1D1B] dark:bg-[#E8E4DA] text-white dark:text-[#1E1D1B] hover:opacity-80 transition-opacity"
                   aria-label="Stop generation"
@@ -116,8 +497,9 @@ export default function InputBar({
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={handleSend}
-                  disabled={!text.trim() || disabled}
+                  disabled={!canSend}
                   className="p-1.5 rounded-lg bg-[#1E1D1B] dark:bg-[#E8E4DA] text-white dark:text-[#1E1D1B] hover:opacity-80 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
                   aria-label="Send message"
                 >
@@ -132,6 +514,7 @@ export default function InputBar({
             {/* Language selector */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setLangOpen((v) => !v)}
                 className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] text-xs text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA] hover:border-[#1E1D1B] dark:hover:border-[#E8E4DA] transition-colors"
                 aria-label="Select language"
@@ -146,6 +529,7 @@ export default function InputBar({
                   <div className="py-1 max-h-64 overflow-y-auto">
                     {LANGUAGES.map((lang) => (
                       <button
+                        type="button"
                         key={lang.code}
                         onClick={() => {
                           onLanguageChange(lang.code)
@@ -168,6 +552,7 @@ export default function InputBar({
 
             {/* Clear */}
             <button
+              type="button"
               onClick={onClear}
               title="Clear conversation"
               className="p-1.5 rounded-lg border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] text-[#6E6A63] dark:text-[#9b9690] hover:text-red-500 dark:hover:text-red-400 hover:border-red-300 dark:hover:border-red-800 transition-colors"
@@ -178,6 +563,7 @@ export default function InputBar({
 
             {/* Download */}
             <button
+              type="button"
               onClick={onExport}
               title="Download transcript"
               className="p-1.5 rounded-lg border border-[#E8E4DA] dark:border-[#2a2825] bg-white dark:bg-[#1e1e1c] text-[#6E6A63] dark:text-[#9b9690] hover:text-[#1E1D1B] dark:hover:text-[#E8E4DA] hover:border-[#1E1D1B] dark:hover:border-[#E8E4DA] transition-colors"
@@ -196,6 +582,16 @@ export default function InputBar({
           </div>
         )}
       </div>
+
+      {/* Live camera modal */}
+      <CameraModal
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(item) => {
+          appendAttachment(item)
+          textareaRef.current?.focus()
+        }}
+      />
     </div>
   )
 }

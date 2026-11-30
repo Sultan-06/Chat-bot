@@ -6,6 +6,7 @@ import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import OpenAI from 'openai'
 import { getSystemPrompt, VALID_DOMAIN_IDS } from './prompts.js'
+import { extractDocumentText, MAX_DOCUMENT_BYTES } from './extract.js'
 
 // ─── Configuration ───────────────────────────────────────────────
 const PORT = process.env.PORT || 3000
@@ -14,6 +15,9 @@ const AI_PROVIDER = process.env.AI_PROVIDER || 'groq'
 const AI_API_KEY = process.env.AI_API_KEY || ''
 const AI_BASE_URL = process.env.AI_BASE_URL || 'https://api.groq.com/openai/v1'
 const AI_MODEL = process.env.AI_MODEL || 'openai/gpt-oss-120b'
+const AI_VISION_MODEL =
+  process.env.AI_VISION_MODEL ||
+  (AI_PROVIDER === 'groq' ? 'qwen/qwen3.8-27b' : AI_MODEL)
 
 const DEFAULT_ALLOWED_ORIGINS = [
   'http://localhost:5173',
@@ -87,8 +91,8 @@ const corsOptions = {
 app.use(cors(corsOptions))
 app.options('*', cors(corsOptions))
 
-// Body parsing with size limit
-app.use(express.json({ limit: '250kb' }))
+// Body parsing with size limit (allows compressed images & document uploads)
+app.use(express.json({ limit: '15mb' }))
 
 // ─── Rate limiting ────────────────────────────────────────────────
 const chatLimiter = rateLimit({
@@ -109,9 +113,73 @@ app.get('/api/health', (_req, res) => {
     status: 'ok',
     provider: AI_PROVIDER,
     model: AI_MODEL,
+    visionModel: AI_VISION_MODEL,
     apiKeyConfigured: !!(AI_API_KEY && AI_API_KEY.length > 0),
   })
 })
+
+// ─── Document extraction endpoint ─────────────────────────────────
+app.post('/api/extract', chatLimiter, async (req, res) => {
+  try {
+    const { name, mimeType, dataBase64 } = req.body || {}
+    if (typeof name !== 'string' || typeof dataBase64 !== 'string' || !dataBase64) {
+      return res.status(400).json({ error: 'Missing document name or data.' })
+    }
+
+    const cleanB64 = dataBase64.includes(',') ? dataBase64.split(',').pop() : dataBase64
+    const buffer = Buffer.from(cleanB64, 'base64')
+    if (buffer.length > MAX_DOCUMENT_BYTES) {
+      return res.status(413).json({ error: 'Document exceeds the 10 MB size limit.' })
+    }
+
+    const result = await extractDocumentText({ name, mimeType, buffer })
+    return res.status(200).json({
+      name: name.slice(0, 200),
+      text: result.text,
+      pageCount: result.pageCount,
+      truncated: result.truncated,
+    })
+  } catch (err) {
+    const status = err?.statusCode || 500
+    console.error('[Aura AI] Document extract error:', err?.message)
+    return res.status(status).json({
+      error: status < 500 ? err.message : 'Could not read this document. Please check the file and try again.',
+    })
+  }
+})
+
+const DATA_IMAGE_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i
+const MAX_IMAGES_PER_MSG = 4
+const MAX_DOCS_PER_MSG = 4
+const MAX_ACTIVE_VISION_IMAGES = 4
+const MAX_DOC_TEXT_CHARS = 24_000
+
+function sanitizeImages(images) {
+  if (!Array.isArray(images)) return []
+  return images
+    .slice(0, MAX_IMAGES_PER_MSG)
+    .filter((img) => typeof img?.dataUrl === 'string' && img.dataUrl.length <= 4_500_000 && DATA_IMAGE_RE.test(img.dataUrl))
+    .map((img) => ({
+      name: typeof img.name === 'string' ? img.name.slice(0, 120) : 'image',
+      dataUrl: img.dataUrl,
+    }))
+}
+
+function sanitizeDocuments(documents) {
+  if (!Array.isArray(documents)) return []
+  let remaining = MAX_DOC_TEXT_CHARS
+  const out = []
+  for (const doc of documents.slice(0, MAX_DOCS_PER_MSG)) {
+    if (typeof doc?.text !== 'string' || !doc.text.trim() || remaining <= 0) continue
+    const slice = doc.text.trim().slice(0, remaining)
+    remaining -= slice.length
+    out.push({
+      name: typeof doc.name === 'string' ? doc.name.slice(0, 150) : 'document',
+      text: slice,
+    })
+  }
+  return out
+}
 
 // ─── Chat endpoint ────────────────────────────────────────────────
 app.post('/api/chat', chatLimiter, async (req, res) => {
@@ -129,11 +197,14 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
   // Sanitize: reject any system roles from client, enforce limits
   const sanitized = messages
     .slice(-MAX_MESSAGES)
-    .filter((m) => allowedRoles.has(m?.role) && typeof m?.content === 'string')
-    .map((m) => ({
-      role: m.role,
-      content: m.content.slice(0, MAX_MSG_LENGTH),
-    }))
+    .filter((m) => allowedRoles.has(m?.role))
+    .map((m) => {
+      const content = typeof m.content === 'string' ? m.content.slice(0, MAX_MSG_LENGTH) : ''
+      const images = m.role === 'user' ? sanitizeImages(m.images) : []
+      const documents = m.role === 'user' ? sanitizeDocuments(m.documents) : []
+      return { role: m.role, content, images, documents }
+    })
+    .filter((m) => m.content.trim().length > 0 || m.images.length > 0 || m.documents.length > 0)
 
   if (sanitized.length === 0) {
     return res.status(400).json({ error: 'No valid messages after sanitization.' })
@@ -164,9 +235,51 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
 
   const systemPrompt = getSystemPrompt(safeDomainId, languageCode || 'en', safeMemory)
 
+  // Keep only the most recent active images so vision limits aren't exceeded across long chats
+  let remainingImages = MAX_ACTIVE_VISION_IMAGES
+  const preparedReversed = []
+  let hasVisionImages = false
+
+  for (let i = sanitized.length - 1; i >= 0; i--) {
+    const m = sanitized[i]
+    let textContent = m.content.trim()
+
+    if (m.documents.length > 0) {
+      const docBlock = m.documents
+        .map((d) => `[Attached Document: ${d.name}]\n${d.text}\n[End of ${d.name}]`)
+        .join('\n\n')
+      textContent = textContent ? `${docBlock}\n\n${textContent}` : `${docBlock}\n\nPlease analyze the attached document(s).`
+    }
+
+    if (m.images.length > 0) {
+      if (remainingImages > 0) {
+        const usable = m.images.slice(0, remainingImages)
+        remainingImages -= usable.length
+        hasVisionImages = true
+        const promptText = textContent || 'Please analyze the attached image(s).'
+        preparedReversed.push({
+          role: m.role,
+          content: [
+            { type: 'text', text: promptText },
+            ...usable.map((img) => ({
+              type: 'image_url',
+              image_url: { url: img.dataUrl },
+            })),
+          ],
+        })
+        continue
+      }
+      const names = m.images.map((img) => img.name).join(', ')
+      textContent = textContent ? `[Earlier image(s): ${names}]\n${textContent}` : `[Earlier image(s): ${names}]`
+    }
+
+    preparedReversed.push({ role: m.role, content: textContent })
+  }
+
+  const selectedModel = hasVisionImages ? AI_VISION_MODEL : AI_MODEL
   const apiMessages = [
     { role: 'system', content: systemPrompt },
-    ...sanitized,
+    ...preparedReversed.reverse(),
   ]
 
   // ── Abort handling ────────────────────────────────────────────
@@ -177,7 +290,7 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
   try {
     const stream = await openai.chat.completions.create(
       {
-        model: AI_MODEL,
+        model: selectedModel,
         messages: apiMessages,
         stream: true,
         temperature: 0.7,
@@ -220,7 +333,7 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
     } else if (err?.status === 503) {
       userMsg = 'AI provider is temporarily unavailable. Try again shortly.'
     } else if (err?.message?.toLowerCase().includes('model')) {
-      userMsg = `Model not found: "${AI_MODEL}". Check AI_MODEL in server/.env.`
+      userMsg = `Model not found: "${selectedModel}". Check AI_MODEL in server/.env.`
     }
 
     // Don't log full error details (may contain keys)

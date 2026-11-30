@@ -6,9 +6,18 @@ function generateId() {
   return `sess_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 }
 
-function generateTitle(firstMessage) {
-  const text = firstMessage.trim()
-  return text.length > 50 ? text.slice(0, 50).trimEnd() + '…' : text || 'New Conversation'
+function generateTitle(message) {
+  const text = (message?.content || '').trim()
+  if (text) {
+    return text.length > 50 ? text.slice(0, 50).trimEnd() + '…' : text
+  }
+  if (message?.documents?.length > 0) {
+    return `Document: ${message.documents[0].name}`.slice(0, 50)
+  }
+  if (message?.images?.length > 0) {
+    return `Image: ${message.images[0].name}`.slice(0, 50)
+  }
+  return 'New Conversation'
 }
 
 function loadSessions() {
@@ -26,7 +35,22 @@ function saveSessions(sessions) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions))
   } catch {
-    // localStorage unavailable
+    // Quota exceeded (e.g. many large images): strip image dataUrl on older sessions, keep current & all text
+    try {
+      const compact = sessions.map((s, idx) =>
+        idx < 2
+          ? s
+          : {
+              ...s,
+              messages: (s.messages || []).map((m) =>
+                m.images ? { ...m, images: m.images.map(({ id, name }) => ({ id, name })) } : m
+              ),
+            }
+      )
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(compact))
+    } catch {
+      // localStorage unavailable
+    }
   }
 }
 
@@ -111,7 +135,7 @@ export function useChatSessions(initialDomainId = 'general') {
         // Auto-generate title from first user message
         let title = s.title
         if (title === 'New Conversation' && message.role === 'user') {
-          title = generateTitle(message.content)
+          title = generateTitle(message)
         }
         return { ...s, messages: msgs, title, updatedAt: Date.now() }
       })

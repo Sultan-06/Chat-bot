@@ -17,6 +17,9 @@
     "express": "^4.19.2",
     "express-rate-limit": "^7.3.1",
     "helmet": "^7.1.0",
-    "openai": "^4.52.7"
+    "mammoth": "^1.13.0",
+    "openai": "^4.52.7",
+    "unpdf": "^2.2.3",
+    "word-extractor": "^1.0.4"
   }
 }

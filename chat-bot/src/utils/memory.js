@@ -7,10 +7,13 @@
 const MAX_PAST_SESSIONS = 4
 const MAX_TOTAL_CHARS = 5800
 
+function hasUsableContent(m) {
+  if (m.role !== 'user' && m.role !== 'assistant') return false
+  return Boolean(m.content?.trim() || m.images?.length || m.documents?.length)
+}
+
 function getValidMessages(session) {
-  return (session.messages ?? []).filter(
-    (m) => (m.role === 'user' || m.role === 'assistant') && m.content?.trim()
-  )
+  return (session.messages ?? []).filter(hasUsableContent)
 }
 
 /**
@@ -70,7 +73,11 @@ export function buildMemoryContext(sessions, activeId) {
         continue
       }
       const speaker = m.role === 'user' ? 'User' : 'Aura AI'
-      const raw = m.content.trim()
+      const parts = []
+      if (m.images?.length) parts.push(`[Attached image(s): ${m.images.map((img) => img.name).join(', ')}]`)
+      if (m.documents?.length) parts.push(`[Attached document(s): ${m.documents.map((doc) => doc.name).join(', ')}]`)
+      if (m.content?.trim()) parts.push(m.content.trim())
+      const raw = parts.join(' ')
       const content =
         raw.length > maxMsgChars ? raw.slice(0, maxMsgChars).trimEnd() + '…' : raw
       lines.push(`${speaker}: ${content}`)
