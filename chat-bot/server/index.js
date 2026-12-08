@@ -19,6 +19,12 @@ const AI_VISION_MODEL =
   process.env.AI_VISION_MODEL ||
   (AI_PROVIDER === 'groq' ? 'qwen/qwen3.8-27b' : AI_MODEL)
 
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || ''
+const GEMINI_BASE_URL =
+  process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/'
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
+const GEMINI_BACKUP_MODEL = process.env.GEMINI_BACKUP_MODEL || 'gemini-3-flash-preview'
+
 const DEFAULT_ALLOWED_ORIGINS = [
   'http://localhost:5173',
   'https://sultan-06.github.io',
@@ -51,7 +57,7 @@ function isAllowedOrigin(origin) {
   }
 }
 
-// ─── OpenAI client ───────────────────────────────────────────────
+// ─── OpenAI clients (primary + optional Gemini fallback) ──────────
 const openai = new OpenAI({
   apiKey: AI_API_KEY || 'placeholder', // SDK requires non-empty key string
   baseURL: AI_BASE_URL,
@@ -60,6 +66,13 @@ const openai = new OpenAI({
       ? { 'HTTP-Referer': FRONTEND_URL, 'X-Title': 'Aura AI' }
       : {},
 })
+
+const geminiClient = GEMINI_API_KEY
+  ? new OpenAI({
+      apiKey: GEMINI_API_KEY,
+      baseURL: GEMINI_BASE_URL,
+    })
+  : null
 
 // ─── App setup ───────────────────────────────────────────────────
 const app = express()
@@ -115,6 +128,9 @@ app.get('/api/health', (_req, res) => {
     model: AI_MODEL,
     visionModel: AI_VISION_MODEL,
     apiKeyConfigured: !!(AI_API_KEY && AI_API_KEY.length > 0),
+    fallbackProvider: geminiClient ? 'gemini' : null,
+    fallbackModel: geminiClient ? GEMINI_MODEL : null,
+    fallbackConfigured: Boolean(geminiClient),
   })
 })
 
@@ -210,19 +226,13 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
     return res.status(400).json({ error: 'No valid messages after sanitization.' })
   }
 
-  // Check API key
-  if (!AI_API_KEY) {
+  // Check at least one provider key is configured
+  if (!AI_API_KEY && !geminiClient) {
     return res.status(503).json({
       error:
         'AI_API_KEY is not configured. Add your API key to server/.env. Get a free Groq key at https://console.groq.com',
     })
   }
-
-  // ── SSE headers ───────────────────────────────────────────────
-  res.setHeader('Content-Type', 'text/event-stream')
-  res.setHeader('Cache-Control', 'no-cache')
-  res.setHeader('Connection', 'keep-alive')
-  res.setHeader('X-Accel-Buffering', 'no') // Disable nginx buffering
 
   // ── Build messages with system prompt ────────────────────────
   const safeDomainId = VALID_DOMAIN_IDS.includes(domainId) ? domainId : 'general'
@@ -282,69 +292,121 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
     ...preparedReversed.reverse(),
   ]
 
+  // Build ordered provider attempt chain: primary (Groq) -> Gemini fallback(s)
+  const attempts = []
+  if (AI_API_KEY) {
+    attempts.push({ name: AI_PROVIDER, client: openai, model: selectedModel, maxTokens: 2048 })
+  }
+  if (geminiClient) {
+    attempts.push({ name: 'gemini', client: geminiClient, model: GEMINI_MODEL, maxTokens: 4096 })
+    if (GEMINI_BACKUP_MODEL && GEMINI_BACKUP_MODEL !== GEMINI_MODEL) {
+      attempts.push({ name: 'gemini', client: geminiClient, model: GEMINI_BACKUP_MODEL, maxTokens: 4096 })
+    }
+  }
+
   // ── Abort handling ────────────────────────────────────────────
   const abortController = new AbortController()
   req.on('close', () => abortController.abort())
 
-  // ── Stream ────────────────────────────────────────────────────
-  try {
-    const stream = await openai.chat.completions.create(
-      {
-        model: selectedModel,
-        messages: apiMessages,
-        stream: true,
-        temperature: 0.7,
-        max_tokens: 2048,
-      },
-      { signal: abortController.signal }
-    )
+  // ── Stream with automatic failover ────────────────────────────
+  let lastErr = null
+  let sseStarted = false
 
-    for await (const chunk of stream) {
-      if (abortController.signal.aborted) break
+  const startSse = () => {
+    if (sseStarted) return
+    sseStarted = true
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Connection', 'keep-alive')
+    res.setHeader('X-Accel-Buffering', 'no')
+  }
 
-      const token = chunk.choices?.[0]?.delta?.content
-      if (token) {
-        res.write(`data: ${JSON.stringify({ token })}\n\n`)
-      }
-
-      const finishReason = chunk.choices?.[0]?.finish_reason
-      if (finishReason && finishReason !== 'null') {
-        break
-      }
-    }
-
-    if (!abortController.signal.aborted) {
-      res.write('data: [DONE]\n\n')
-    }
-    res.end()
-  } catch (err) {
-    if (err.name === 'AbortError' || abortController.signal.aborted) {
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i]
+    if (abortController.signal.aborted) {
       res.end()
       return
     }
 
-    // Map provider errors to friendly messages
-    let userMsg = 'An unexpected error occurred. Please try again.'
+    let wroteAnyToken = false
+    try {
+      const stream = await attempt.client.chat.completions.create(
+        {
+          model: attempt.model,
+          messages: apiMessages,
+          stream: true,
+          temperature: 0.7,
+          max_tokens: attempt.maxTokens,
+        },
+        { signal: abortController.signal }
+      )
 
-    if (err?.status === 401 || err?.code === 401) {
-      userMsg = 'Invalid or missing API key. Check AI_API_KEY in server/.env.'
-    } else if (err?.status === 429 || err?.code === 429) {
-      userMsg = 'Rate limit reached on the AI provider. Please wait a moment.'
-    } else if (err?.status === 503) {
-      userMsg = 'AI provider is temporarily unavailable. Try again shortly.'
-    } else if (err?.message?.toLowerCase().includes('model')) {
-      userMsg = `Model not found: "${selectedModel}". Check AI_MODEL in server/.env.`
-    }
+      for await (const chunk of stream) {
+        if (abortController.signal.aborted) break
 
-    // Don't log full error details (may contain keys)
-    console.error('[Aura AI] Stream error:', err?.status, err?.type)
+        const token = chunk.choices?.[0]?.delta?.content
+        if (token) {
+          startSse()
+          wroteAnyToken = true
+          res.write(`data: ${JSON.stringify({ token })}\n\n`)
+        }
 
-    if (!res.headersSent) {
-      res.status(500).json({ error: userMsg })
-    } else {
-      res.write(`data: ${JSON.stringify({ error: userMsg })}\n\n`)
+        const finishReason = chunk.choices?.[0]?.finish_reason
+        if (finishReason && finishReason !== 'null') {
+          break
+        }
+      }
+
+      if (abortController.signal.aborted) {
+        res.end()
+        return
+      }
+
+      if (!wroteAnyToken) {
+        throw new Error(`Provider "${attempt.name}" (${attempt.model}) returned an empty stream.`)
+      }
+
+      res.write('data: [DONE]\n\n')
       res.end()
+      return
+    } catch (err) {
+      if (err.name === 'AbortError' || abortController.signal.aborted) {
+        res.end()
+        return
+      }
+
+      lastErr = err
+      const hasNext = i < attempts.length - 1
+      console.error(`[Aura AI] Provider error (${attempt.name} / ${attempt.model}):`, err?.status || err?.code || err?.message)
+
+      if (!wroteAnyToken && hasNext) {
+        const next = attempts[i + 1]
+        console.warn(`[Aura AI] Shifting automatically from ${attempt.name} (${attempt.model}) to ${next.name} (${next.model})`)
+        continue
+      }
+
+      // Error occurred mid-stream or all providers failed
+      break
     }
+  }
+
+  // Map final error to a friendly message
+  let userMsg = 'An unexpected error occurred. Please try again.'
+  if (lastErr?.status === 401 || lastErr?.code === 401) {
+    userMsg = 'Invalid or missing API key. Check AI_API_KEY / GEMINI_API_KEY in server/.env.'
+  } else if (lastErr?.status === 429 || lastErr?.code === 429) {
+    userMsg = 'Rate limit reached on the AI provider. Please wait a moment.'
+  } else if (lastErr?.status === 503) {
+    userMsg = 'AI providers are temporarily unavailable. Try again shortly.'
+  } else if (lastErr?.message?.toLowerCase().includes('model')) {
+    userMsg = `Model unavailable (${attempts[attempts.length - 1]?.model || selectedModel}). Check model settings.`
+  }
+
+  if (!res.headersSent) {
+    res.status(500).json({ error: userMsg })
+  } else {
+    res.write(`data: ${JSON.stringify({ error: userMsg })}\n\n`)
+    res.end()
   }
 })
 
@@ -365,5 +427,6 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`   Provider : ${AI_PROVIDER}`)
   console.log(`   Model    : ${AI_MODEL}`)
   console.log(`   API Key  : ${AI_API_KEY ? '✓ Configured' : '✗ Missing — add to server/.env'}`)
+  console.log(`   Fallback : ${geminiClient ? `✓ Gemini (${GEMINI_MODEL})` : '— Disabled (no GEMINI_API_KEY)'}`)
   console.log(`   CORS     : ${[...allowedOrigins].join(', ')}\n`)
 })

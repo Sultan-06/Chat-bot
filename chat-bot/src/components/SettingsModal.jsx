@@ -257,6 +257,12 @@ export default function SettingsModal({
                     {health.apiKeyConfigured ? '✓ Configured' : '✗ Missing'}
                   </span>
                 </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6E6A63] dark:text-[#9b9690]">Fallback</span>
+                  <span className={health.fallbackConfigured ? 'text-green-600 dark:text-green-400 text-right max-w-[65%] truncate' : 'text-[#6E6A63] dark:text-[#9b9690]'}>
+                    {health.fallbackConfigured ? `✓ ${health.fallbackProvider} (${health.fallbackModel})` : 'Not configured'}
+                  </span>
+                </div>
               </div>
             ) : (
               <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl text-xs bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900">
