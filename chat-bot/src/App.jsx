@@ -5,6 +5,7 @@ import MessageList from './components/MessageList'
 import InputBar from './components/InputBar'
 import SettingsModal from './components/SettingsModal'
 import ConfirmModal from './components/ConfirmModal'
+import ExportModal from './components/ExportModal'
 import { useChatSessions } from './hooks/useChatSessions'
 import { useChatStream } from './hooks/useChatStream'
 import { exportTranscript } from './utils/exportTranscript'
@@ -69,6 +70,7 @@ export default function App() {
   // Modals
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
 
   // API error banner
   const [apiError, setApiError] = useState(null)
@@ -204,15 +206,25 @@ export default function App() {
 
   const handleExport = useCallback(() => {
     if (!activeSession) return
-    const domain = getDomainById(domainId)
-    const lang = getLanguageByCode(languageCode)
-    exportTranscript({
-      title: activeSession.title,
-      messages: activeSession.messages,
-      persona: domain.label,
-      language: lang.label,
-    })
-  }, [activeSession, domainId, languageCode])
+    setExportOpen(true)
+  }, [activeSession])
+
+  const handleDownloadFormat = useCallback(
+    (format) => {
+      if (!activeSession) return
+      const domain = getDomainById(domainId)
+      const lang = getLanguageByCode(languageCode)
+      exportTranscript({
+        title: activeSession.title,
+        messages: activeSession.messages,
+        persona: domain.label,
+        language: lang.label,
+        format,
+      })
+      setExportOpen(false)
+    },
+    [activeSession, domainId, languageCode]
+  )
 
   const handleNewChat = useCallback(() => {
     newChat(domainId)
@@ -327,6 +339,17 @@ export default function App() {
         message="This will permanently delete all messages in this conversation. This action cannot be undone."
         onConfirm={handleClearConfirm}
         onCancel={() => setConfirmClearOpen(false)}
+      />
+
+      {/* Export format modal (PDF / TXT) */}
+      <ExportModal
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title={activeSession?.title}
+        messageCount={activeSession?.messages?.length ?? 0}
+        persona={getDomainById(domainId).label}
+        onExportPdf={() => handleDownloadFormat('pdf')}
+        onExportTxt={() => handleDownloadFormat('txt')}
       />
     </div>
   )
