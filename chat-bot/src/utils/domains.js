@@ -3,7 +3,7 @@ export const DOMAINS = [
   {
     id: 'general',
     label: 'General Assistant',
-    description: 'General-purpose AI assistant',
+    description: 'General-purpose AI assistant (all topics)',
     icon: '✦',
     starters: [
       'What can you help me with today?',
@@ -15,7 +15,7 @@ export const DOMAINS = [
   {
     id: 'college',
     label: 'College & Academics',
-    description: 'Help with college life, applications, and academic planning',
+    description: 'Only answers college admissions, academics & campus life questions',
     icon: '🎓',
     starters: [
       'How do I write a strong college application essay?',
@@ -27,7 +27,7 @@ export const DOMAINS = [
   {
     id: 'education',
     label: 'Education & Study Tutor',
-    description: 'Personalized tutoring and study help',
+    description: 'Only answers academic subjects, tutoring & study questions',
     icon: '📚',
     starters: [
       'Explain the Pythagorean theorem with examples.',
@@ -39,7 +39,7 @@ export const DOMAINS = [
   {
     id: 'healthcare',
     label: 'Healthcare Information',
-    description: 'General health and wellness information',
+    description: 'Only answers health, wellness & medical info questions',
     icon: '🏥',
     starters: [
       'What are common symptoms of vitamin D deficiency?',
@@ -51,7 +51,7 @@ export const DOMAINS = [
   {
     id: 'banking',
     label: 'Banking & Finance Guide',
-    description: 'Financial literacy and banking concepts',
+    description: 'Only answers banking, personal finance & investing questions',
     icon: '💳',
     starters: [
       'How do I create a personal budget?',

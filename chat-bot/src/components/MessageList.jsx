@@ -38,7 +38,9 @@ function EmptyState({ domainId, onStarterClick, memoryEnabled, memoryCount }) {
         Hello! How can I help you today?
       </h2>
       <p className="text-sm text-[#6E6A63] dark:text-[#9b9690] max-w-sm mb-4">
-        I&apos;m Aura AI — your intelligent assistant. Ask me anything or choose a suggestion below.
+        {domainId === 'general'
+          ? "I'm Aura AI — your intelligent assistant. Ask me anything or choose a suggestion below."
+          : `I'm Aura AI (${domain.label} mode). I answer ${domain.label.toLowerCase()} questions only — pick a starter or ask below.`}
       </p>
       {memoryEnabled && memoryCount > 0 ? (
         <p className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs bg-[#EFECE4] dark:bg-[#2a2825] text-[#6E6A63] dark:text-[#9b9690] border border-[#E8E4DA] dark:border-[#3a3732] mb-6">

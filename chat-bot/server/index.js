@@ -5,7 +5,7 @@ import cors from 'cors'
 import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import OpenAI from 'openai'
-import { getSystemPrompt, VALID_DOMAIN_IDS } from './prompts.js'
+import { getSystemPrompt, wrapUserPromptForDomain, VALID_DOMAIN_IDS } from './prompts.js'
 import { extractDocumentText, MAX_DOCUMENT_BYTES } from './extract.js'
 
 // ─── Configuration ───────────────────────────────────────────────
@@ -252,6 +252,7 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
 
   for (let i = sanitized.length - 1; i >= 0; i--) {
     const m = sanitized[i]
+    const isLatestUserTurn = i === sanitized.length - 1 && m.role === 'user'
     let textContent = m.content.trim()
 
     if (m.documents.length > 0) {
@@ -266,7 +267,10 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
         const usable = m.images.slice(0, remainingImages)
         remainingImages -= usable.length
         hasVisionImages = true
-        const promptText = textContent || 'Please analyze the attached image(s).'
+        const basePromptText = textContent || 'Please analyze the attached image(s).'
+        const promptText = isLatestUserTurn
+          ? wrapUserPromptForDomain(basePromptText, safeDomainId)
+          : basePromptText
         preparedReversed.push({
           role: m.role,
           content: [
@@ -281,6 +285,10 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
       }
       const names = m.images.map((img) => img.name).join(', ')
       textContent = textContent ? `[Earlier image(s): ${names}]\n${textContent}` : `[Earlier image(s): ${names}]`
+    }
+
+    if (isLatestUserTurn) {
+      textContent = wrapUserPromptForDomain(textContent, safeDomainId)
     }
 
     preparedReversed.push({ role: m.role, content: textContent })

@@ -189,8 +189,8 @@ export default function App() {
           : {}),
       }))
 
-    // Build cross-chat memory from previous sessions (if enabled)
-    const memoryContext = memoryEnabled ? buildMemoryContext(sessions, activeId) : null
+    // Build cross-chat memory from previous sessions (scoped to specialized domains)
+    const memoryContext = memoryEnabled ? buildMemoryContext(sessions, activeId, domainId) : null
 
     await send({
       messages: apiMessages,
@@ -240,7 +240,7 @@ export default function App() {
     handleSend(prompt)
   }, [handleSend])
 
-  const memoryCount = countMemorySessions(sessions, activeId)
+  const memoryCount = countMemorySessions(sessions, activeId, domainId)
 
   return (
     <div

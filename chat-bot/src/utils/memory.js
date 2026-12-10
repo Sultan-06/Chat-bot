@@ -27,23 +27,29 @@ function selectMessagesForMemory(msgs, maxMessages) {
   return [...head, { role: 'note', content: '[... earlier messages in this chat omitted ...]' }, ...tail]
 }
 
-export function getMemorySessions(sessions, activeId) {
+export function getMemorySessions(sessions, activeId, domainId = 'general') {
   return sessions
-    .filter((s) => s.id !== activeId && getValidMessages(s).length > 0)
+    .filter((s) => {
+      if (s.id === activeId || getValidMessages(s).length === 0) return false
+      if (domainId && domainId !== 'general') {
+        return (s.domainId || 'general') === domainId
+      }
+      return true
+    })
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, MAX_PAST_SESSIONS)
 }
 
-export function countMemorySessions(sessions, activeId) {
-  return getMemorySessions(sessions, activeId).length
+export function countMemorySessions(sessions, activeId, domainId = 'general') {
+  return getMemorySessions(sessions, activeId, domainId).length
 }
 
 /**
  * Given all sessions and the active session ID,
  * returns a compact memory string to include in the system prompt.
  */
-export function buildMemoryContext(sessions, activeId) {
-  const past = getMemorySessions(sessions, activeId)
+export function buildMemoryContext(sessions, activeId, domainId = 'general') {
+  const past = getMemorySessions(sessions, activeId, domainId)
   if (past.length === 0) return null
 
   const blocks = []
