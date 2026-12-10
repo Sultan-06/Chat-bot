@@ -13,18 +13,6 @@ export const DOMAINS = [
     ],
   },
   {
-    id: 'college',
-    label: 'College & Academics',
-    description: 'Only answers college admissions, academics & campus life questions',
-    icon: '🎓',
-    starters: [
-      'How do I write a strong college application essay?',
-      'What should I look for when choosing a major?',
-      'Help me create a semester study schedule.',
-      'What extracurriculars improve my college application?',
-    ],
-  },
-  {
     id: 'education',
     label: 'Education & Study Tutor',
     description: 'Only answers academic subjects, tutoring & study questions',

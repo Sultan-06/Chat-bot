@@ -13,7 +13,7 @@ A modern, production-oriented AI chatbot web application built with React, Vite,
 ## Features
 
 - 🌊 **Real-time SSE streaming** — Token-by-token AI responses
-- 🎭 **Domain personas** — General, College, Education, Healthcare, Banking
+- 🎭 **Domain personas** — General, Education, Healthcare, Banking
 - 🌐 **11 languages** — Including Arabic RTL support
 - 🎤 **Voice input** — Web Speech API integration
 - 💬 **Chat history** — Persistent sessions in `localStorage`

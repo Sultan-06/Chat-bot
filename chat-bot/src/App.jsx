@@ -47,7 +47,7 @@ export default function App() {
   }, [])
 
   // Domain / Persona
-  const [domainId, setDomainId] = useState(() => loadPref('aura-domain', 'general'))
+  const [domainId, setDomainId] = useState(() => getDomainById(loadPref('aura-domain', 'general')).id)
   const handleDomainChange = useCallback((id) => {
     setDomainId(id)
     savePref('aura-domain', id)
